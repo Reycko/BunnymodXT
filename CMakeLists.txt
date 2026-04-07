@@ -1,4 +1,4 @@
-cmake_minimum_required (VERSION 3.12)
+cmake_minimum_required (VERSION 3.16)
 
 option(COF "Set COF_BUILD preprocessor flag if enabled" OFF)
 option(SOFT "Set SOFTWARE_BUILD preprocessor flag if enabled" OFF)
@@ -88,8 +88,6 @@ else ()
 		"${CMAKE_SHARED_LINKER_FLAGS} -static-libgcc -static-libstdc++")
 endif ()
 
-include(cotire)
-
 include(GetGitRevisionDescription)
 get_git_head_revision(GIT_REFSPEC GIT_SHA1)
 git_describe(GIT_TAG --tags)
@@ -120,6 +118,29 @@ find_package (Boost 1.57.0 REQUIRED)
 include_directories (SYSTEM ${Boost_INCLUDE_DIR})
 
 set (RapidJSON_ROOT "${CMAKE_SOURCE_DIR}/rapidjson")
+
+# HACK: hlstrafe has not been updated for CMake 4, we need to apply a patch to CMakeLists.txt to allow building on CMake 4
+if (CMAKE_MAJOR_VERSION VERSION_GREATER "3")
+	message("Applying patch to hlstrafe to compile on CMake 4+")
+
+	macro (_patch PATCH_NAME DIR)
+		if (NOT EXISTS "${CMAKE_SOURCE_DIR}/${DIR}/.patched")
+			execute_process(
+				COMMAND git apply "${CMAKE_SOURCE_DIR}/build-aux/${PATCH_NAME}"
+				WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/${DIR}"
+			)
+			file (TOUCH "${CMAKE_SOURCE_DIR}/${DIR}/.patched")
+		endif (NOT EXISTS "${CMAKE_SOURCE_DIR}/${DIR}/.patched")
+	endmacro (patch)
+
+	_patch (hlstrafe-cmake310.patch hlstrafe)
+	_patch (hltas-cmake310.patch hlstrafe/hltas)
+	_patch (taslogger-cmake310.patch taslogger)
+
+	# HACK: there's no formal undefine for functions or macros, undefine with empty body
+	macro (_patch)
+	endmacro (_patch)
+endif (CMAKE_MAJOR_VERSION VERSION_GREATER "3")
 
 # hltas is already included as part of hlstrafe.
 add_subdirectory (hlstrafe)
@@ -223,13 +244,8 @@ set_target_properties(BunnymodXT PROPERTIES
 	CXX_STANDARD 17
 	CXX_STANDARD_REQUIRED ON)
 
-# Interaction between Cotire and C++17 enforcement breaks Clang,
-# and due to something severely outdated in Cotire GCC refuses to use its precompiled headers too.
-if (MSVC)
-	set_target_properties(BunnymodXT PROPERTIES
-		COTIRE_CXX_PREFIX_HEADER_INIT "BunnymodXT/stdafx.hpp")
-	cotire(BunnymodXT)
-endif ()
+
+target_precompile_headers(BunnymodXT PRIVATE "BunnymodXT/stdafx.hpp")
 
 if (NOT MSVC)
 	if (GLIBCXX_DEBUG)
